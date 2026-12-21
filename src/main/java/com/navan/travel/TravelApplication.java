@@ -12,10 +12,14 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import javax.sql.DataSource;
 import java.io.IOException;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Map;
@@ -55,8 +59,21 @@ public class TravelApplication {
 
 @RestController
 class HealthController {
+    private final DataSource dataSource;
+
+    HealthController(DataSource dataSource) {
+        this.dataSource = dataSource;
+    }
+
     @GetMapping("/health")
-    Map<String, String> health() {
-        return Map.of("status", "UP");
+    ResponseEntity<Map<String, String>> health() {
+        try (var connection = dataSource.getConnection()) {
+            if (connection.isValid(2)) {
+                return ResponseEntity.ok(Map.of("status", "UP"));
+            }
+        } catch (SQLException unavailable) {
+            // Keep database connection details out of the public readiness response.
+        }
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("status", "DOWN"));
     }
 }

@@ -18,7 +18,9 @@ Start both services with the following command.
 docker compose up --build
 ```
 
-Check `curl -fsS http://localhost:8080/health` after startup. The API binds to localhost. Set `API_PORT` to change the published port. The database is internal to Compose and uses a named volume. `docker compose down` stops the service and retains the data.
+Check `curl -fsS http://localhost:8080/health` after startup. This readiness check returns HTTP 200 with `{"status":"UP"}` when PostgreSQL connectivity is verified and HTTP 503 with `{"status":"DOWN"}` otherwise.
+
+The API binds to localhost. Set `API_PORT` to change the published port. The database is internal to Compose and uses a named volume. `docker compose down` stops the service and retains the data.
 
 ## Test
 
