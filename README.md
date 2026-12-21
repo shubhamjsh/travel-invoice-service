@@ -12,6 +12,18 @@ With Docker running, generate a local database password once from the repository
 
 Keep `.env` private. Git ignores it. Compose requires a nonempty `POSTGRES_PASSWORD`. If you already have a PostgreSQL volume, use its existing password or change the password for the `travel` role in PostgreSQL first. Editing `.env` alone does not change an existing database password.
 
+Generate missing API credentials in the same private file. Both tokens must be distinct 64-character lowercase hex strings.
+
+```sh
+for key in API_READ_TOKEN API_WRITE_TOKEN; do
+  grep -q "^$key=" .env || printf '%s=%s\n' "$key" "$(openssl rand -hex 32)" >> .env
+done
+```
+
+Send `Authorization: Bearer <token>` on every transaction and invoice request. `API_READ_TOKEN` permits GET. `API_WRITE_TOKEN` permits GET, POST, PATCH and DELETE. Missing or invalid credentials return HTTP 401. A reader attempting a write receives HTTP 403. The public readiness endpoint is `GET /health`.
+
+These shared credentials grant access across all records. Use HTTPS beyond localhost. To rotate a token, replace its value in `.env` and recreate the API container.
+
 Start both services with the following command.
 
 ```sh
@@ -36,7 +48,7 @@ The Maven Wrapper downloads Maven. Testcontainers starts an isolated PostgreSQL 
 
 1. Follow the [startup instructions](#run) and verify that `http://localhost:8080/health` returns `{"status":"UP"}`.
 2. In Postman Desktop, click **Import** and select [Travel-Invoice-Demo.postman_collection.json](./Travel-Invoice-Demo.postman_collection.json) from the project root.
-3. Open **Travel Invoice Demo** under **Collections** and click **Run**.
+3. Set the local Postman environment variable `travelWriteToken` to the value of `API_WRITE_TOKEN` from `.env`. Activate that environment and click **Run** on **Travel Invoice Demo**. Keep the value private.
 4. Run all 10 requests once in the listed order so later requests can reuse the IDs saved by earlier ones.
 5. Check that all 10 status tests pass. The last two requests delete the demo invoice and flight.
 
@@ -47,13 +59,16 @@ Run the following blocks in order in the same Bash or Zsh shell with `curl` and 
 ### POST /transactions
 
 ```sh
+travel_curl() {
+  curl -H @<(sed -n 's/^API_WRITE_TOKEN=/Authorization: Bearer /p' .env) "$@"
+}
 base=http://localhost:8080
 seeds=fixtures/task-b/seed-payloads.json
 
 create_tx() {
   local response
 
-  response=$(jq -c ".$1" "$seeds" | curl -sS --fail-with-body \
+  response=$(jq -c ".$1" "$seeds" | travel_curl -sS --fail-with-body \
     -X POST "$base/transactions" \
     -H 'Content-Type: application/json' \
     -d @-) || {
@@ -78,7 +93,7 @@ agent=$(create_tx agent_call_fee)
 Fetch the flight with its metadata, taxes and fees.
 
 ```sh
-curl -fsS -X GET "$base/transactions/$flight" | jq
+travel_curl -fsS -X GET "$base/transactions/$flight" | jq
 ```
 
 ### GET /transactions
@@ -86,10 +101,10 @@ curl -fsS -X GET "$base/transactions/$flight" | jq
 List two summaries per page. Use the first response’s `next_cursor` to fetch the next page.
 
 ```sh
-page=$(curl -fsS -X GET "$base/transactions?limit=2")
+page=$(travel_curl -fsS -X GET "$base/transactions?limit=2")
 printf '%s\n' "$page" | jq
 cursor=$(printf '%s\n' "$page" | jq -er .next_cursor)
-curl -fsS -X GET "$base/transactions?limit=2&cursor=$cursor" | jq
+travel_curl -fsS -X GET "$base/transactions?limit=2&cursor=$cursor" | jq
 ```
 
 #### Check duplicate transaction handling
@@ -97,16 +112,16 @@ curl -fsS -X GET "$base/transactions?limit=2&cursor=$cursor" | jq
 Post the flight again. Expect HTTP 409 with the original `id`. The count below should be 1 on this five-record dataset.
 
 ```sh
-jq -c .flight "$seeds" | curl -sS -i -w '\n' "$base/transactions" \
+jq -c .flight "$seeds" | travel_curl -sS -i -w '\n' "$base/transactions" \
   -H 'Content-Type: application/json' -d @-
-curl -fsS "$base/transactions" | jq '[.items[] | select(.external_id == "flight-TXL-LHR-2026-03-11")] | length'
+travel_curl -fsS "$base/transactions" | jq '[.items[] | select(.external_id == "flight-TXL-LHR-2026-03-11")] | length'
 ```
 
 ### POST /invoices
 
 ```sh
 ids=$(jq -nc --args '{transaction_ids: $ARGS.positional}' "$flight" "$hotel" "$rail" "$trip" "$agent")
-bill=$(curl -fsS "$base/invoices" -H 'Content-Type: application/json' -d "$ids" | jq -er .id)
+bill=$(travel_curl -fsS "$base/invoices" -H 'Content-Type: application/json' -d "$ids" | jq -er .id)
 ```
 
 ### GET /invoices/{id}
@@ -114,7 +129,7 @@ bill=$(curl -fsS "$base/invoices" -H 'Content-Type: application/json' -d "$ids" 
 Fetch the saved snapshot. Expect five lines, EUR 685.70, two tax groups and two fee groups.
 
 ```sh
-curl -fsS -X GET "$base/invoices/$bill" | jq
+travel_curl -fsS -X GET "$base/invoices/$bill" | jq
 ```
 
 ### GET /invoices
@@ -122,7 +137,7 @@ curl -fsS -X GET "$base/invoices/$bill" | jq
 List up to ten invoice summaries, newest first.
 
 ```sh
-curl -fsS -X GET "$base/invoices?limit=10" | jq
+travel_curl -fsS -X GET "$base/invoices?limit=10" | jq
 ```
 
 ### Check billed transaction protection
@@ -130,9 +145,9 @@ curl -fsS -X GET "$base/invoices?limit=10" | jq
 Both requests return HTTP 409 while the invoice includes the flight.
 
 ```sh
-curl -sS -i -w '\n' -X PATCH "$base/transactions/$flight" \
+travel_curl -sS -i -w '\n' -X PATCH "$base/transactions/$flight" \
   -H 'Content-Type: application/json' -d '{"total":225}'
-curl -sS -i -w '\n' -X DELETE "$base/transactions/$flight"
+travel_curl -sS -i -w '\n' -X DELETE "$base/transactions/$flight"
 ```
 
 ### PATCH /invoices/{id}
@@ -141,7 +156,7 @@ Replace the entire snapshot with just the hotel. This releases the flight for ed
 
 ```sh
 single=$(jq -nc --arg id "$hotel" '{transaction_id: $id}')
-curl -fsS -X PATCH "$base/invoices/$bill" \
+travel_curl -fsS -X PATCH "$base/invoices/$bill" \
   -H 'Content-Type: application/json' -d "$single" | jq
 ```
 
@@ -150,7 +165,7 @@ curl -fsS -X PATCH "$base/invoices/$bill" \
 Update the flight total and clear its fees. Omitted fields stay unchanged.
 
 ```sh
-curl -fsS -X PATCH "$base/transactions/$flight" \
+travel_curl -fsS -X PATCH "$base/transactions/$flight" \
   -H 'Content-Type: application/json' -d '{"total":225,"fee_lines":[]}' | jq
 ```
 
@@ -159,15 +174,15 @@ curl -fsS -X PATCH "$base/transactions/$flight" \
 Expect HTTP 204 with an empty body. Fetch the hotel to confirm its transaction still exists.
 
 ```sh
-curl -fsS -i -X DELETE "$base/invoices/$bill"
-curl -fsS -X GET "$base/transactions/$hotel" | jq
+travel_curl -fsS -i -X DELETE "$base/invoices/$bill"
+travel_curl -fsS -X GET "$base/transactions/$hotel" | jq
 ```
 
 The single-ID payload also works on POST. Remove this second invoice before cleanup.
 
 ```sh
-one=$(curl -fsS "$base/invoices" -H 'Content-Type: application/json' -d "$single" | jq -er .id)
-curl -fsS -i -X DELETE "$base/invoices/$one"
+one=$(travel_curl -fsS "$base/invoices" -H 'Content-Type: application/json' -d "$single" | jq -er .id)
+travel_curl -fsS -i -X DELETE "$base/invoices/$one"
 ```
 
 ### DELETE /transactions/{id}
@@ -175,14 +190,14 @@ curl -fsS -i -X DELETE "$base/invoices/$one"
 Delete the unbilled flight. Expect HTTP 204 with an empty body.
 
 ```sh
-curl -fsS -i -X DELETE "$base/transactions/$flight"
+travel_curl -fsS -i -X DELETE "$base/transactions/$flight"
 ```
 
 Remove the remaining demo transactions.
 
 ```sh
 for id in "$hotel" "$rail" "$trip" "$agent"; do
-  curl -fsS -i -X DELETE "$base/transactions/$id"
+  travel_curl -fsS -i -X DELETE "$base/transactions/$id"
 done
 ```
 

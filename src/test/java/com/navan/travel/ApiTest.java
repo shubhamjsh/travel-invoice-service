@@ -18,7 +18,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.HexFormat;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,9 +31,18 @@ abstract class ApiTest {
     static final HttpClient CLIENT = HttpClient.newHttpClient();
     static final Path FIXTURES = Path.of("fixtures", "task-b");
 
+    static final String READER = randomToken();
+    static final String WRITER = randomToken();
+
+    static String randomToken() {
+        return HexFormat.of().formatHex(new SecureRandom().generateSeed(32));
+    }
+
     @DynamicPropertySource
     static void postgres(DynamicPropertyRegistry registry) {
         DB.start();
+        registry.add("API_READ_TOKEN", () -> READER);
+        registry.add("API_WRITE_TOKEN", () -> WRITER);
         registry.add("spring.datasource.url", DB::getJdbcUrl);
         registry.add("spring.datasource.username", DB::getUsername);
         registry.add("spring.datasource.password", DB::getPassword);
@@ -55,13 +66,18 @@ abstract class ApiTest {
     record Result(int status, JsonNode body) {}
 
     Result send(String method, String path, Object body) {
+        return sendAs(WRITER, method, path, body);
+    }
+
+    Result sendAs(String token, String method, String path, Object body) {
         try {
             var publisher = body == null ? HttpRequest.BodyPublishers.noBody()
                     : HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body));
             var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                     .timeout(Duration.ofSeconds(15)).header("Content-Type", "application/json")
-                    .method(method, publisher).build();
-            var response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+                    .method(method, publisher);
+            if (token != null) request.header("Authorization", "Bearer " + token);
+            var response = CLIENT.send(request.build(), HttpResponse.BodyHandlers.ofString());
             return new Result(response.statusCode(), mapper.readTree(response.body()));
         } catch (IOException | InterruptedException e) {
             throw new AssertionError(e);
