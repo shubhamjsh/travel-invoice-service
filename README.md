@@ -34,26 +34,55 @@ The Maven Wrapper downloads Maven. Testcontainers starts an isolated PostgreSQL 
 
 Run the following blocks in order in the same Bash or Zsh shell with `curl` and `jq` installed. Start with the five fixture external IDs unused. The last block removes this demo's records. JSON is the request and response format.
 
-### Create and read
+### POST /transactions
 
 ```sh
 base=http://localhost:8080
 seeds=fixtures/task-b/seed-payloads.json
+
 create_tx() {
-  jq -c ".$1" "$seeds" | curl -fsS "$base/transactions" \
-    -H 'Content-Type: application/json' -d @- | jq -er .id
+  local response
+
+  response=$(jq -c ".$1" "$seeds" | curl -sS --fail-with-body \
+    -X POST "$base/transactions" \
+    -H 'Content-Type: application/json' \
+    -d @-) || {
+      echo "$response" | jq >&2
+      return 1
+    }
+
+  echo "✅ $1 transaction created successfully (201 Created)" >&2
+  echo "$response" | jq >&2
+  echo "$response" | jq -er .id
 }
+
 flight=$(create_tx flight)
 hotel=$(create_tx hotel)
 rail=$(create_tx rail)
 trip=$(create_tx trip_fee)
 agent=$(create_tx agent_call_fee)
-
-curl -fsS "$base/transactions/$flight" | jq
-curl -fsS "$base/transactions?limit=2" | jq
-cursor=$(curl -fsS "$base/transactions?limit=2" | jq -r .next_cursor)
-curl -fsS "$base/transactions?limit=2&cursor=$cursor" | jq
 ```
+
+### GET /transactions/{id}
+
+Fetch the flight with its metadata, taxes and fees.
+
+```sh
+curl -fsS -X GET "$base/transactions/$flight" | jq
+```
+
+### GET /transactions
+
+List two summaries per page. Use the first response’s `next_cursor` to fetch the next page.
+
+```sh
+page=$(curl -fsS -X GET "$base/transactions?limit=2")
+printf '%s\n' "$page" | jq
+cursor=$(printf '%s\n' "$page" | jq -er .next_cursor)
+curl -fsS -X GET "$base/transactions?limit=2&cursor=$cursor" | jq
+```
+
+#### Check duplicate transaction handling
 
 Post the flight again. Expect HTTP 409 with the original `id`. The count below should be 1 on this five-record dataset.
 
@@ -63,36 +92,86 @@ jq -c .flight "$seeds" | curl -sS -i -w '\n' "$base/transactions" \
 curl -fsS "$base/transactions" | jq '[.items[] | select(.external_id == "flight-TXL-LHR-2026-03-11")] | length'
 ```
 
-### Invoice the trip
+### POST /invoices
 
 ```sh
 ids=$(jq -nc --args '{transaction_ids: $ARGS.positional}' "$flight" "$hotel" "$rail" "$trip" "$agent")
 bill=$(curl -fsS "$base/invoices" -H 'Content-Type: application/json' -d "$ids" | jq -er .id)
-curl -fsS "$base/invoices/$bill" | jq
-curl -fsS "$base/invoices?limit=10" | jq
 ```
 
-Expect five lines, EUR 685.70, two tax groups and two fee groups. The next two requests both return 409 while the flight is billed.
+### GET /invoices/{id}
+
+Fetch the saved snapshot. Expect five lines, EUR 685.70, two tax groups and two fee groups.
 
 ```sh
-curl -sS -i -w '\n' -X PATCH "$base/transactions/$flight" -H 'Content-Type: application/json' -d '{"total":225}'
+curl -fsS -X GET "$base/invoices/$bill" | jq
+```
+
+### GET /invoices
+
+List up to ten invoice summaries, newest first.
+
+```sh
+curl -fsS -X GET "$base/invoices?limit=10" | jq
+```
+
+### Check billed transaction protection
+
+Both requests return HTTP 409 while the invoice includes the flight.
+
+```sh
+curl -sS -i -w '\n' -X PATCH "$base/transactions/$flight" \
+  -H 'Content-Type: application/json' -d '{"total":225}'
 curl -sS -i -w '\n' -X DELETE "$base/transactions/$flight"
 ```
 
-### Replace and delete
+### PATCH /invoices/{id}
 
-Replace the entire invoice with just the hotel. The flight is now editable. Delete the invoice and confirm the hotel still exists. The single-ID request also works on POST.
+Replace the entire snapshot with just the hotel. This releases the flight for editing.
 
 ```sh
 single=$(jq -nc --arg id "$hotel" '{transaction_id: $id}')
-curl -fsS -X PATCH "$base/invoices/$bill" -H 'Content-Type: application/json' -d "$single" | jq
-curl -fsS -X PATCH "$base/transactions/$flight" -H 'Content-Type: application/json' -d '{"total":225,"fee_lines":[]}' | jq
-curl -fsS -i -X DELETE "$base/invoices/$bill"
-curl -fsS "$base/transactions/$hotel" | jq
+curl -fsS -X PATCH "$base/invoices/$bill" \
+  -H 'Content-Type: application/json' -d "$single" | jq
+```
 
+### PATCH /transactions/{id}
+
+Update the flight total and clear its fees. Omitted fields stay unchanged.
+
+```sh
+curl -fsS -X PATCH "$base/transactions/$flight" \
+  -H 'Content-Type: application/json' -d '{"total":225,"fee_lines":[]}' | jq
+```
+
+### DELETE /invoices/{id}
+
+Expect HTTP 204 with an empty body. Fetch the hotel to confirm its transaction still exists.
+
+```sh
+curl -fsS -i -X DELETE "$base/invoices/$bill"
+curl -fsS -X GET "$base/transactions/$hotel" | jq
+```
+
+The single-ID payload also works on POST. Remove this second invoice before cleanup.
+
+```sh
 one=$(curl -fsS "$base/invoices" -H 'Content-Type: application/json' -d "$single" | jq -er .id)
 curl -fsS -i -X DELETE "$base/invoices/$one"
-for id in "$flight" "$hotel" "$rail" "$trip" "$agent"; do
+```
+
+### DELETE /transactions/{id}
+
+Delete the unbilled flight. Expect HTTP 204 with an empty body.
+
+```sh
+curl -fsS -i -X DELETE "$base/transactions/$flight"
+```
+
+Remove the remaining demo transactions.
+
+```sh
+for id in "$hotel" "$rail" "$trip" "$agent"; do
   curl -fsS -i -X DELETE "$base/transactions/$id"
 done
 ```
