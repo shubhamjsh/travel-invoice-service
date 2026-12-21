@@ -30,6 +30,14 @@ With JDK 21 and Docker running, execute the entire suite from the repository roo
 
 The Maven Wrapper downloads Maven. Testcontainers starts an isolated PostgreSQL database, Flyway applies the same migration as the application, and HTTP tests use a random port. The tests do not require the Compose stack. The first build and test run require network access for dependencies and Docker images.
 
+## Test the APIs with Postman
+
+1. Follow the [startup instructions](#run) and verify that `http://localhost:8080/health` returns `{"status":"UP"}`.
+2. In Postman Desktop, click **Import** and select [Travel-Invoice-Demo.postman_collection.json](./Travel-Invoice-Demo.postman_collection.json) from the project root.
+3. Open **Travel Invoice Demo** under **Collections** and click **Run**.
+4. Run all 10 requests once in the listed order so later requests can reuse the IDs saved by earlier ones.
+5. Check that all 10 status tests pass. The last two requests delete the demo invoice and flight.
+
 ## Walk through the fixtures
 
 Run the following blocks in order in the same Bash or Zsh shell with `curl` and `jq` installed. Start with the five fixture external IDs unused. The last block removes this demo's records. JSON is the request and response format.

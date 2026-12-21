@@ -1,0 +1,274 @@
+{
+  "info": {
+    "name": "Travel Invoice Demo",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "travelBase",
+      "value": "http://localhost:8080"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 Create flight",
+      "request": {
+        "method": "POST",
+        "url": "{{travelBase}}/transactions",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"type\": \"flight\",\n  \"external_id\": \"postman-{{$guid}}\",\n  \"currency\": \"EUR\",\n  \"occurred_at\": \"2026-03-11T06:40:00Z\",\n  \"total\": 220.0,\n  \"tax_lines\": [\n    {\n      \"name\": \"Airport tax\",\n      \"amount\": 15.0\n    }\n  ],\n  \"fee_lines\": [\n    {\n      \"name\": \"YQ\",\n      \"amount\": 25.0\n    }\n  ],\n  \"metadata\": {\n    \"origin\": \"TXL\",\n    \"destination\": \"LHR\",\n    \"fare\": 180.0,\n    \"coupons\": [\n      {\n        \"carrier\": \"BA\",\n        \"flight_number\": \"BA982\",\n        \"from\": \"TXL\",\n        \"to\": \"LHR\",\n        \"departure\": \"2026-03-11T07:00:00Z\",\n        \"arrival\": \"2026-03-11T08:20:00Z\"\n      }\n    ]\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+              "if (pm.response.code === 201) pm.collectionVariables.set(\"demoTxId\", pm.response.json().id);"
+            ]
+          }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.unset(\"demoTxId\");",
+              "pm.collectionVariables.unset(\"demoBillId\");"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 List transactions",
+      "request": {
+        "method": "GET",
+        "url": "{{travelBase}}/transactions?limit=10",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Read flight",
+      "request": {
+        "method": "GET",
+        "url": "{{travelBase}}/transactions/{{demoTxId}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Update flight total",
+      "request": {
+        "method": "PATCH",
+        "url": "{{travelBase}}/transactions/{{demoTxId}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"total\": 225\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Create invoice",
+      "request": {
+        "method": "POST",
+        "url": "{{travelBase}}/invoices",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"transaction_id\": \"{{demoTxId}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+              "if (pm.response.code === 201) pm.collectionVariables.set(\"demoBillId\", pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 List invoices",
+      "request": {
+        "method": "GET",
+        "url": "{{travelBase}}/invoices?limit=10",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Read invoice",
+      "request": {
+        "method": "GET",
+        "url": "{{travelBase}}/invoices/{{demoBillId}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Replace snapshot with same flight",
+      "request": {
+        "method": "PATCH",
+        "url": "{{travelBase}}/invoices/{{demoBillId}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"transaction_ids\": [\n    \"{{demoTxId}}\"\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 Delete demo invoice",
+      "request": {
+        "method": "DELETE",
+        "url": "{{travelBase}}/invoices/{{demoBillId}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 204\", function () { pm.response.to.have.status(204); });",
+              "if (pm.response.code === 204) pm.collectionVariables.unset(\"demoBillId\");"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 Delete demo flight",
+      "request": {
+        "method": "DELETE",
+        "url": "{{travelBase}}/transactions/{{demoTxId}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 204\", function () { pm.response.to.have.status(204); });",
+              "if (pm.response.code === 204) pm.collectionVariables.unset(\"demoTxId\");"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
