@@ -1,0 +1,11 @@
+spring:
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    deserialization:
+      use-big-decimal-for-floats: true
+      accept-float-as-int: false
+      fail-on-numbers-for-enums: true
+    mapper:
+      allow-coercion-of-scalars: false
+travel:
+  max-invoice-items: 100
