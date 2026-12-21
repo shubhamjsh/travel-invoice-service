@@ -74,7 +74,7 @@ class TransactionIntegrationTest extends ApiTest {
         var patch = Map.of("total", 123, "tax_lines", List.of(), "occurred_at", "2026-03-11T06:30:00Z");
         expect(200, "PATCH", path, patch);
         var updated = get(path);
-        assertThat(updated.get("total").intValue()).isEqualTo(123);
+        assertThat(updated.get("total").decimalValue()).isEqualByComparingTo("123.00");
         assertThat(updated.get("tax_lines")).isEmpty();
         assertThat(updated.get("fee_lines")).isEqualTo(seed("flight").get("fee_lines"));
         assertThat(updated.get("occurred_at").asText()).isEqualTo(patch.get("occurred_at"));
@@ -116,5 +116,81 @@ class TransactionIntegrationTest extends ApiTest {
                 expect(400, "GET", path + "?" + query, null);
             }
         }
+    }
+
+    @Test
+    void patchInvoicedTransactionReturnsConflictAndChangesNothing() {
+
+        String id = create(seed("flight"));
+        String path = "/transactions/" + id;
+
+        var original = get(path);
+
+        invoice(id);
+
+        expect(409, "PATCH", path, Map.of(
+                "total", 999.99,
+                "tax_lines", List.of(),
+                "fee_lines", List.of()
+        ));
+
+        assertThat(get(path)).isEqualTo(original);
+    }
+
+    @Test
+    void patchSuccessfullyReplacesMetadata() {
+
+        String path = "/transactions/" + create(seed("flight"));
+
+        var metadata = seed("flight").withObject("/metadata");
+
+        metadata.withObject("/coupons/0")
+                .put("flight_number", "BA999");
+
+        expect(200, "PATCH", path, Map.of(
+                "metadata", metadata
+        ));
+
+        var updated = get(path);
+
+        assertThat(updated.get("metadata"))
+                .isEqualTo(metadata);
+
+        assertThat(updated.at("/metadata/coupons/0/flight_number")
+                .asText()).isEqualTo("BA999");
+    }
+
+    @Test
+    void patchReplacesTaxAndFeeLinesWithoutAppending() {
+
+        String path = "/transactions/" + create(seed("flight"));
+
+        var taxes = List.of(
+                Map.of("name", "VAT", "amount", 10),
+                Map.of("name", "GST", "amount", 15)
+        );
+
+        var fees = List.of(
+                Map.of("name", "Service Fee", "amount", 5)
+        );
+
+        expect(200, "PATCH", path, Map.of(
+                "tax_lines", taxes,
+                "fee_lines", fees
+        ));
+
+        var updated = get(path);
+
+        assertThat(updated.get("tax_lines")).hasSize(2);
+        assertThat(updated.get("fee_lines")).hasSize(1);
+
+        assertThat(updated.at("/tax_lines/0/name").asText())
+                .isEqualTo("VAT");
+
+        assertThat(updated.at("/tax_lines/1/name").asText())
+                .isEqualTo("GST");
+
+        assertThat(updated.at("/fee_lines/0/name").asText())
+                .isEqualTo("Service Fee");
     }
 }
