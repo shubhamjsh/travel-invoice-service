@@ -12,6 +12,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class InvoiceIntegrationTest extends ApiTest {
     @Test
+    void postRejectsUnknownFieldsBeforeSaving() {
+        String id = create(seed("flight"));
+        expect(400, "POST", "/invoices", Map.of("transaction_id", id, "unexpected", true));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM invoices", Integer.class)).isZero();
+    }
+
+    @Test
     void tripMatchesExpectedFixtureInRequestOrder() throws IOException {
         var expected = mapper.readTree(FIXTURES.resolve("expected-invoice.json").toFile());
         var keys = List.of("flight", "hotel", "rail", "trip_fee", "agent_call_fee");

@@ -188,6 +188,7 @@ done
 
 ## API decisions
 
+- Unknown top-level fields on transaction and invoice POST requests return HTTP 400. Transaction `metadata` preserves extension fields.
 - POST returns 201 with a UUID, GET and PATCH return 200, and DELETE returns 204. Missing records return 404. Invalid input returns 400. A duplicate `external_id` returns 409 and the original `id`. Identity is case-sensitive, with no surrounding whitespace, and can be reused after deletion. Persistent concurrent deletion during duplicate lookup returns a retryable 503.
 - Supply `occurred_at` as an ISO-8601 instant and `currency` as three uppercase letters. Times are stored at microsecond precision. Monetary values use `BigDecimal` and `NUMERIC(19,2)` across currencies. Fractional tax rates use `NUMERIC(9,6)`. Values that require rounding or overflow are rejected. Signed amounts are allowed.
 - PATCH on a transaction accepts `total`, `occurred_at`, `metadata`, `tax_lines` and `fee_lines`. Omitted fields stay unchanged. Supplied objects and lists replace the entire field. Use `[]` to clear a list. Nulls, unsupported fields and empty patches are rejected. A billed transaction cannot be changed or deleted (409).

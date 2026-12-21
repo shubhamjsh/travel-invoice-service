@@ -12,6 +12,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TransactionIntegrationTest extends ApiTest {
     @Test
+    void postRejectsUnknownFieldsBeforeSaving() {
+        var payload = seed("flight").put("unexpected", true);
+        expect(400, "POST", "/transactions", payload);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM transactions", Integer.class)).isZero();
+    }
+
+    @Test
     void seedRecordsRoundTripIncludingNestedAndOptionalFields() {
         for (String key : List.of("flight", "hotel", "rail", "trip_fee", "agent_call_fee")) {
             var payload = seed(key);
@@ -23,11 +30,16 @@ class TransactionIntegrationTest extends ApiTest {
         }
     }
 
+    private JsonNode duplicateFlightRequest() {
+        // The fixture's comment is an instruction for the reader, outside the API contract.
+        return seed("duplicate_flight").without("comment");
+    }
+
     @Test
     void duplicateWinsOverEmptyCouponsAndReturnsOriginalId() {
         var flight = seed("flight");
         String id = create(flight);
-        for (var payload : List.of(flight, seed("duplicate_flight"))) {
+        for (var payload : List.of(flight, duplicateFlightRequest())) {
             var duplicate = expect(409, "POST", "/transactions", payload);
             assertThat(duplicate.get("id").asText()).isEqualTo(id);
         }
@@ -43,7 +55,7 @@ class TransactionIntegrationTest extends ApiTest {
         missingAddress.withObject("/metadata/address").remove("city");
         var brokenFlight = seed("flight");
         brokenFlight.withArray("/fee_lines").addObject().put("name", "extra").put("amount", 1.001);
-        for (var payload : List.of(unknown, missingAddress, brokenFlight, seed("duplicate_flight"),
+        for (var payload : List.of(unknown, missingAddress, brokenFlight, duplicateFlightRequest(),
                 seed("hotel").put("type", "flight"), seed("flight").put("type", "other"),
                 seed("rail").put("total", 4.123), seed("trip_fee").putNull("tax_lines"))) {
             expect(400, "POST", "/transactions", payload);

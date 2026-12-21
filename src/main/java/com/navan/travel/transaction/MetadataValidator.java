@@ -1,7 +1,7 @@
 package com.navan.travel.transaction;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
@@ -9,6 +9,7 @@ import jakarta.validation.Validator;
 import jakarta.validation.constraints.*;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -63,8 +64,11 @@ class MetadataValidator {
         };
         Metadata value;
         try {
-            value = mapper.treeToValue(json, target);
-        } catch (JsonProcessingException | IllegalArgumentException e) {
+            // Validate known metadata fields while preserving extensions in the original JSON.
+            value = mapper.readerFor(target)
+                    .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                    .readValue(json);
+        } catch (IOException | IllegalArgumentException e) {
             throw badRequest("Malformed " + type.wireName() + " metadata");
         }
         var violations = validator.validate(value);
