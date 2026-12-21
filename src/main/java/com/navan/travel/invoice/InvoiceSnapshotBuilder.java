@@ -18,6 +18,7 @@ final class InvoiceSnapshotBuilder {
 
     static Invoice build(UUID id, List<TravelTransaction> sources) {
         String currency = sources.getFirst().currency();
+        // Sum gross amounts with exact decimal arithmetic. Adding tax and fee rollups again would double count them.
         BigDecimal total = BigDecimal.ZERO;
         Map<TaxKey, BigDecimal> taxes = new LinkedHashMap<>();
         Map<String, BigDecimal> fees = new LinkedHashMap<>();

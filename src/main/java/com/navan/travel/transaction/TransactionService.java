@@ -25,6 +25,7 @@ public class TransactionService {
     public TravelTransaction create(TransactionRequest request) {
         var header = request.header(UUID.randomUUID());
         for (int attempt = 0; attempt < 3; attempt++) {
+            // Keep the header and both line batches in one transaction so a failed batch rolls back the header.
             if (transactions.tryInsert(header)) {
                 // A duplicate may contain stale nested data. Validate only the winning insert.
                 var saved = request.validated(header, metadata);
@@ -64,6 +65,7 @@ public class TransactionService {
     }
 
     private void lockUnbilled(UUID id) {
+        // PATCH and DELETE must hold this lock through commit so billing cannot race the membership check.
         transactions.lock(id);
         // Check after taking the lock so a just-committed invoice is visible.
         if (invoices.references(id)) {

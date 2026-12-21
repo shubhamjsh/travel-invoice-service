@@ -82,6 +82,7 @@ public class InvoiceRepository {
                 """, rows);
     }
 
+    // Read the saved totals and lines together. A join to live transactions could change billing history.
     Invoice find(UUID id) {
         var params = Map.of("id", id);
         var header = jdbc.query("""

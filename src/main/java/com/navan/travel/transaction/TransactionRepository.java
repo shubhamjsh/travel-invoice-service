@@ -34,6 +34,7 @@ public class TransactionRepository {
                 .addValue("total", t.total()).addValue("metadata", json.write(t.metadata()));
     }
 
+    // PostgreSQL resolves concurrent inserts through the UNIQUE constraint on external_id.
     boolean tryInsert(TravelTransaction header) {
         return !jdbc.queryForList("""
                 INSERT INTO transactions (id, external_id, type, currency, occurred_at, total, metadata)

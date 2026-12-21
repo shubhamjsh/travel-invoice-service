@@ -12,6 +12,7 @@ public final class PageQuery {
     // The projection and table are constant SQL supplied by the repository.
     public static <T extends Pagination.Summary> Pagination.Page<T> fetch(
             NamedParameterJdbcTemplate jdbc, String select, Pagination page, RowMapper<T> mapper) {
+        // Both list endpoints cap pages at 100. Fetch one extra row in SQL to detect the next page.
         var params = new MapSqlParameterSource("limit", page.limit() + 1);
         if (page.id() != null) {
             select += " WHERE (created_at, id) < (:created, :id)";

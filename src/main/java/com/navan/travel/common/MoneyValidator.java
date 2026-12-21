@@ -17,6 +17,7 @@ public final class MoneyValidator {
     private static BigDecimal exact(BigDecimal value, int precision, int scale, String field) {
         if (value == null) throw ApiException.badRequest("Missing " + field);
         try {
+            // Reject values that would round when stored in the PostgreSQL NUMERIC column.
             BigDecimal normalized = value.setScale(scale, RoundingMode.UNNECESSARY);
             if (normalized.precision() <= precision) return normalized;
         } catch (ArithmeticException ignored) {

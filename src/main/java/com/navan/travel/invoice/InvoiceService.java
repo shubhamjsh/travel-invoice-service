@@ -45,6 +45,7 @@ public class InvoiceService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Invoice replace(UUID id, InvoiceRequest request) {
+        // Serialize replacement with deletion and commit the header and all snapshot lines together.
         invoices.lock(id);
         var invoice = snapshot(id, request);
         invoices.replace(invoice);
